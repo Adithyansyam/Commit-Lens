@@ -89,6 +89,8 @@ async def generate_commit_summary(
         return await _openai_commit_summary(message, files, lines_added, lines_removed, risk_score)
     elif settings.ai_provider == "anthropic":
         return await _anthropic_commit_summary(message, files, lines_added, lines_removed, risk_score)
+    elif settings.ai_provider == "deepseek":
+        return await _deepseek_commit_summary(message, files, lines_added, lines_removed, risk_score)
     else:
         return _mock_commit_summary(message, files, lines_added, lines_removed, risk_score)
 
@@ -105,6 +107,8 @@ async def generate_pr_summary(
         return await _openai_pr_summary(title, description, files, risk_score, risk_factors)
     elif settings.ai_provider == "anthropic":
         return await _anthropic_pr_summary(title, description, files, risk_score, risk_factors)
+    elif settings.ai_provider == "deepseek":
+        return await _deepseek_pr_summary(title, description, files, risk_score, risk_factors)
     else:
         return _mock_pr_summary(title, description, files, risk_score, risk_factors)
 
@@ -118,6 +122,8 @@ async def generate_agent_response(
         return await _openai_agent_response(question, context)
     elif settings.ai_provider == "anthropic":
         return await _anthropic_agent_response(question, context)
+    elif settings.ai_provider == "deepseek":
+        return await _deepseek_agent_response(question, context)
     else:
         return _mock_agent_response(question, context)
 
@@ -132,6 +138,8 @@ async def generate_recommendations(
         return await _openai_recommendations(repository_summary, top_risky_commits, hotspot_files)
     elif settings.ai_provider == "anthropic":
         return await _anthropic_recommendations(repository_summary, top_risky_commits, hotspot_files)
+    elif settings.ai_provider == "deepseek":
+        return await _deepseek_recommendations(repository_summary, top_risky_commits, hotspot_files)
     else:
         return _mock_recommendations(repository_summary)
 
@@ -390,3 +398,135 @@ async def _anthropic_agent_response(question, context):
 
 async def _anthropic_recommendations(repo_summary, *args):
     return _mock_recommendations(repo_summary)
+
+
+# ─── DeepSeek implementations (OpenAI-compatible API) ─────────────────────────
+
+def _deepseek_client():
+    """Return an AsyncOpenAI client pointed at the DeepSeek endpoint."""
+    from openai import AsyncOpenAI
+    return AsyncOpenAI(
+        api_key=settings.DEEPSEEK_API_KEY,
+        base_url=settings.DEEPSEEK_BASE_URL,
+    )
+
+
+async def _deepseek_commit_summary(message, files, lines_added, lines_removed, risk_score) -> Dict[str, str]:
+    try:
+        client = _deepseek_client()
+        prompt = f"""You are CodeSentinel AI, a code intelligence assistant.
+
+Commit message: {message}
+Files changed: {', '.join(files[:10])}
+Lines added: {lines_added}
+Lines removed: {lines_removed}
+Risk score: {risk_score:.0f}/100
+
+Provide:
+1. A concise summary (2-3 sentences) of what changed
+2. A risk explanation (2-3 sentences) focusing on WHY this is risky or not
+3. A potential impact statement
+
+Respond in JSON with keys: ai_summary, ai_risk_explanation, potential_impact
+Never claim certainty about bugs. Use \"potentially\" and \"may\"."""
+
+        response = await client.chat.completions.create(
+            model=settings.DEEPSEEK_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            max_tokens=400,
+        )
+        return json.loads(response.choices[0].message.content)
+    except Exception:
+        return _mock_commit_summary(message, files, lines_added, lines_removed, risk_score)
+
+
+async def _deepseek_pr_summary(title, description, files, risk_score, risk_factors) -> Dict[str, str]:
+    try:
+        client = _deepseek_client()
+        factors_text = "; ".join([f.get("name", "") for f in risk_factors[:5]])
+        prompt = f"""You are CodeSentinel AI.
+
+PR title: {title}
+PR description: {description[:500] if description else 'No description'}
+Files changed: {', '.join((files or [])[:10])}
+Risk score: {risk_score:.0f}/100
+Risk factors: {factors_text}
+
+Provide:
+1. ai_summary: What does this PR do? (2-3 sentences)
+2. ai_risk_analysis: Why is it risky? (2-3 sentences)
+3. potential_problems: Specific concerns (1-2 sentences)
+
+Respond as JSON. Avoid certainty — use hedged language."""
+
+        response = await client.chat.completions.create(
+            model=settings.DEEPSEEK_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            max_tokens=400,
+        )
+        return json.loads(response.choices[0].message.content)
+    except Exception:
+        return _mock_pr_summary(title, description, files, risk_score, risk_factors)
+
+
+async def _deepseek_agent_response(question: str, context: Dict) -> Dict[str, str]:
+    try:
+        client = _deepseek_client()
+        context_str = json.dumps(context, default=str)[:3000]
+        prompt = f"""You are CodeSentinel AI, an expert code intelligence agent.
+
+Repository context (JSON summary):
+{context_str}
+
+User question: {question}
+
+Answer based ONLY on the provided context. If you cannot answer from the data, say so.
+Never invent commits, PRs, or files. Use hedged language for predictions.
+
+Respond with JSON:
+- answer: Your main response (3-5 sentences)
+- evidence: List of 2-4 evidence points from the data
+- confidence: \"low\", \"medium\", or \"high\"
+"""
+
+        response = await client.chat.completions.create(
+            model=settings.DEEPSEEK_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            max_tokens=600,
+        )
+        return json.loads(response.choices[0].message.content)
+    except Exception:
+        return _mock_agent_response(question, context)
+
+
+async def _deepseek_recommendations(repo_summary, top_commits, hotspot_files) -> List[Dict]:
+    try:
+        client = _deepseek_client()
+        prompt = f"""You are CodeSentinel AI generating engineering recommendations.
+
+Repository summary: {json.dumps(repo_summary, default=str)[:1000]}
+Top risky commits: {json.dumps(top_commits[:5], default=str)[:1000]}
+Hotspot files: {json.dumps(hotspot_files[:5], default=str)[:500]}
+
+Generate 5 actionable recommendations. Each should be specific, evidence-based, and constructive.
+
+Return a JSON array of objects with:
+- title: Short recommendation title
+- description: 2-3 sentence description
+- priority: \"low\", \"medium\", \"high\", or \"critical\"
+- category: \"testing\", \"architecture\", \"security\", \"process\", or \"reliability\"
+- suggested_action: One specific next step"""
+
+        response = await client.chat.completions.create(
+            model=settings.DEEPSEEK_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            max_tokens=1000,
+        )
+        data = json.loads(response.choices[0].message.content)
+        return data.get("recommendations", data) if isinstance(data, dict) else data
+    except Exception:
+        return _mock_recommendations(repo_summary)

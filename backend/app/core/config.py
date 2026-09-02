@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-3-haiku-20240307"
+    DEEPSEEK_API_KEY: str = ""
+    DEEPSEEK_MODEL: str = "deepseek-chat"
+    DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
 
     # Encryption
     ENCRYPTION_KEY: str = ""
@@ -50,6 +53,8 @@ class Settings(BaseSettings):
 
     @property
     def ai_provider(self) -> str:
+        if self.DEEPSEEK_API_KEY:
+            return "deepseek"
         if self.OPENAI_API_KEY:
             return "openai"
         if self.ANTHROPIC_API_KEY:
