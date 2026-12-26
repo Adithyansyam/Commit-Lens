@@ -4,11 +4,14 @@ Auth API — registration, login, logout, profile
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from pydantic import BaseModel, EmailStr
 from typing import Optional
 from datetime import timedelta
+import firebase_admin
+from firebase_admin import auth as firebase_auth
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     get_password_hash, verify_password,
@@ -31,6 +34,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class FirebaseSessionRequest(BaseModel):
+    id_token: str
 
 
 class TokenResponse(BaseModel):
@@ -68,6 +75,16 @@ def user_to_dict(user: User) -> dict:
     }
 
 
+def get_firebase_admin_app():
+    try:
+        return firebase_admin.get_app("commit-lens")
+    except ValueError:
+        return firebase_admin.initialize_app(
+            options={"projectId": settings.FIREBASE_PROJECT_ID},
+            name="commit-lens",
+        )
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: AsyncSession = Depends(get_db),
@@ -88,6 +105,58 @@ async def get_current_user(
 
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
+
+@router.post("/firebase-session", response_model=TokenResponse)
+async def create_firebase_session(
+    req: FirebaseSessionRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        claims = firebase_auth.verify_id_token(
+            req.id_token,
+            app=get_firebase_admin_app(),
+        )
+    except firebase_auth.InvalidIdTokenError as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired Firebase ID token") from exc
+    except firebase_auth.CertificateFetchError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase token verification is temporarily unavailable",
+        ) from exc
+
+    email_claim = claims.get("email")
+    if not isinstance(email_claim, str) or not email_claim.strip():
+        raise HTTPException(status_code=401, detail="Firebase account must have an email address")
+
+    email = email_claim.strip().casefold()
+    result = await db.execute(select(User).where(func.lower(User.email) == email))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        name_claim = claims.get("name")
+        picture_claim = claims.get("picture")
+        user = User(
+            email=email,
+            name=name_claim.strip()[:255] if isinstance(name_claim, str) and name_claim.strip() else email.split("@", 1)[0],
+            avatar_url=picture_claim[:500] if isinstance(picture_claim, str) and picture_claim else None,
+            plan="free",
+            is_active=True,
+            is_verified=bool(claims.get("email_verified")),
+        )
+        db.add(user)
+        await db.flush()
+        await db.refresh(user)
+    elif not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is inactive")
+
+    access_token = create_access_token({"sub": user.id})
+    refresh_token = create_refresh_token({"sub": user.id})
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user=user_to_dict(user),
+    )
+
 
 @router.post("/register", response_model=TokenResponse)
 async def register(req: RegisterRequest, db: AsyncSession = Depends(get_db)):

@@ -429,6 +429,15 @@ Merge Conflicts      9
 
 * PostgreSQL
 
+## Firebase Authentication and Firestore
+
+The frontend uses Firebase Authentication for email/password and GitHub sign-in. It stores each user's private profile at `users/{uid}` in Firestore; the existing FastAPI/PostgreSQL backend continues to store repository and analysis data.
+
+1. Register a Web app in Firebase project `main-project-12914` and copy its API key, auth domain, and app ID into `frontend/.env.local` using `frontend/.env.example`.
+2. In Firebase Authentication, enable **Email/Password** and **GitHub**. Configure the GitHub OAuth app with the callback URL shown by Firebase.
+3. Create the project's Firestore database, then deploy the included owner-only profile rules from the repository root with `firebase deploy --only firestore:rules`.
+4. Configure the backend's Google Application Default Credentials for `main-project-12914` (or set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key path kept outside the repository). The backend verifies Firebase ID tokens before issuing its API session.
+
 ## Background Processing
 
 * Redis

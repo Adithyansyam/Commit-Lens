@@ -3,12 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Github } from "lucide-react";
+import {
+  getFirebaseAuthErrorMessage,
+  signInWithEmail,
+  signInWithGitHub,
+} from "@/lib/firebase-auth";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -23,14 +27,24 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const response = await api.post("/auth/login", { email, password });
-      const { access_token } = response.data;
-      if (typeof window !== "undefined") {
-        localStorage.setItem("token", access_token);
-      }
+      await signInWithEmail(email, password);
       router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to login. Please try again.");
+    } catch (err: unknown) {
+      setError(getFirebaseAuthErrorMessage(err, "Failed to sign in. Please try again."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGitHubSignIn = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      await signInWithGitHub();
+      router.push("/dashboard");
+    } catch (err: unknown) {
+      setError(getFirebaseAuthErrorMessage(err, "Failed to sign in with GitHub. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -81,6 +95,21 @@ export default function LoginPage() {
             </div>
             <Button className="w-full" type="submit" disabled={loading}>
               {loading ? "Signing in..." : "Sign in"}
+            </Button>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              or
+              <div className="h-px flex-1 bg-border" />
+            </div>
+            <Button
+              className="w-full"
+              type="button"
+              variant="outline"
+              disabled={loading}
+              onClick={handleGitHubSignIn}
+            >
+              <Github />
+              Continue with GitHub
             </Button>
           </form>
         </CardContent>

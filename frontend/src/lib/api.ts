@@ -9,7 +9,7 @@ export const api = axios.create({
 
 // Interceptor to add auth token if it exists
 api.interceptors.request.use((config) => {
-  const token = typeof window !== 'undefined' ? localStorage.getItem("token") : null;
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -23,7 +23,6 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       if (typeof window !== 'undefined') {
         localStorage.removeItem("token");
-        // We'll let the hooks handle the redirect to /login
       }
     }
     return Promise.reject(error);

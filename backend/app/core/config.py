@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:3000"
     BACKEND_URL: str = "http://localhost:8000"
 
+    # Firebase
+    FIREBASE_PROJECT_ID: str = "main-project-12914"
+
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://codesentinel:codesentinel@localhost:5432/codesentinel"
     SYNC_DATABASE_URL: str = "postgresql://codesentinel:codesentinel@localhost:5432/codesentinel"

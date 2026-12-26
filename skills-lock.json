@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "firebase-data-connect": {
+      "source": "firebase/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/firebase-data-connect-basics/SKILL.md",
+      "computedHash": "55a862edc98b2878f64f39ebf41575ae6febf718cc02968dd8b1139c154a407a"
+    }
+  }
+}
