@@ -1,12 +1,25 @@
 "use client";
 
 import { Sidebar } from "./Sidebar";
-import { useParams } from "next/navigation";
-import { UserNav } from "./UserNav"; // I'll create this
+import { useParams, useRouter } from "next/navigation";
+import { UserNav } from "./UserNav";
+import { useEffect, useState } from "react";
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const params = useParams();
+  const router = useRouter();
   const repoId = params.repoId as string | undefined;
+  const [checkedSession, setCheckedSession] = useState(false);
+
+  useEffect(() => {
+    // Client-side guard only: the backend still authorizes every API call.
+    const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+    setCheckedSession(true);
+  }, [router]);
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
@@ -16,7 +29,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <UserNav />
         </header>
         <main className="flex-1 overflow-auto p-6">
-          {children}
+          {checkedSession ? children : null}
         </main>
       </div>
     </div>

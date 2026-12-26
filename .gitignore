@@ -1,0 +1,25 @@
+# Environment files hold secrets — never commit them.
+.env
+.env.*
+!.env.example
+frontend/.env.local
+
+# Python
+backend/.venv/
+backend/venv/
+__pycache__/
+*.pyc
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Firebase
+.firebase/
+firebase-debug.log
+
+# OS / editor
+.DS_Store
+Thumbs.db

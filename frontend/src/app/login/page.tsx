@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { AlertTriangle, Github } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import { GithubIcon } from "@/components/icons/GithubIcon";
 import {
   getFirebaseAuthErrorMessage,
   signInWithEmail,
@@ -108,7 +109,7 @@ export default function LoginPage() {
               disabled={loading}
               onClick={handleGitHubSignIn}
             >
-              <Github />
+              <GithubIcon />
               Continue with GitHub
             </Button>
           </form>

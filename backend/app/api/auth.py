@@ -10,12 +10,14 @@ from typing import Optional
 from datetime import timedelta
 import firebase_admin
 from firebase_admin import auth as firebase_auth
+import httpx
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     get_password_hash, verify_password,
-    create_access_token, create_refresh_token, verify_token
+    create_access_token, create_refresh_token, verify_token,
+    encrypt_token,
 )
 from app.models.models import User
 
@@ -38,6 +40,10 @@ class LoginRequest(BaseModel):
 
 class FirebaseSessionRequest(BaseModel):
     id_token: str
+    # GitHub OAuth access token forwarded from the popup sign-in. Only accepted
+    # when the Firebase token really came from the GitHub provider, and stored
+    # encrypted (never in Firestore, never returned to the client).
+    github_access_token: Optional[str] = None
 
 
 class TokenResponse(BaseModel):
@@ -106,6 +112,27 @@ async def get_current_user(
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
+async def resolve_github_login(access_token: str) -> Optional[str]:
+    """Resolve the GitHub account login for a valid OAuth access token."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(
+                "https://api.github.com/user",
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "commitlens",
+                },
+            )
+        if response.status_code == 200:
+            login = response.json().get("login")
+            if isinstance(login, str) and login.strip():
+                return login.strip()[:255]
+    except httpx.HTTPError:
+        return None
+    return None
+
+
 @router.post("/firebase-session", response_model=TokenResponse)
 async def create_firebase_session(
     req: FirebaseSessionRequest,
@@ -129,6 +156,14 @@ async def create_firebase_session(
         raise HTTPException(status_code=401, detail="Firebase account must have an email address")
 
     email = email_claim.strip().casefold()
+
+    sign_in_provider = claims.get("firebase", {}).get("sign_in_provider")
+    github_access_token = None
+    if req.github_access_token and sign_in_provider == "github.com":
+        github_access_token = req.github_access_token.strip() or None
+
+    github_login = await resolve_github_login(github_access_token) if github_access_token else None
+
     result = await db.execute(select(User).where(func.lower(User.email) == email))
     user = result.scalar_one_or_none()
 
@@ -139,6 +174,8 @@ async def create_firebase_session(
             email=email,
             name=name_claim.strip()[:255] if isinstance(name_claim, str) and name_claim.strip() else email.split("@", 1)[0],
             avatar_url=picture_claim[:500] if isinstance(picture_claim, str) and picture_claim else None,
+            github_login=github_login,
+            github_token_encrypted=encrypt_token(github_access_token) if github_access_token else None,
             plan="free",
             is_active=True,
             is_verified=bool(claims.get("email_verified")),
@@ -146,8 +183,19 @@ async def create_firebase_session(
         db.add(user)
         await db.flush()
         await db.refresh(user)
-    elif not user.is_active:
-        raise HTTPException(status_code=403, detail="Account is inactive")
+    else:
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail="Account is inactive")
+        # Enrich an existing account when it signs in through GitHub.
+        if github_login:
+            user.github_login = github_login
+        if github_access_token:
+            user.github_token_encrypted = encrypt_token(github_access_token)
+        if not user.avatar_url:
+            picture_claim = claims.get("picture")
+            if isinstance(picture_claim, str) and picture_claim:
+                user.avatar_url = picture_claim[:500]
+        await db.flush()
 
     access_token = create_access_token({"sub": user.id})
     refresh_token = create_refresh_token({"sub": user.id})
