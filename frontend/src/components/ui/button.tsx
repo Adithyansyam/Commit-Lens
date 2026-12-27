@@ -56,10 +56,12 @@ function Button({
   const classes = cn(buttonVariants({ variant, size, className }))
 
   if (asChild && React.isValidElement(children)) {
+    const isNativeButton = children.type === "button"
     return (
       <ButtonPrimitive
         data-slot="button"
         className={classes}
+        nativeButton={isNativeButton}
         render={children}
         {...props}
       />
