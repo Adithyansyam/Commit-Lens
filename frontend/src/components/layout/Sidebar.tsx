@@ -9,7 +9,8 @@ import {
   AlertTriangle, 
   Users, 
   MessageSquare, 
-  Settings
+  Settings,
+  FileCode2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ export function Sidebar({ repoId }: { repoId?: string }) {
     { name: "AI Agent", path: `/dashboard/${repoId}/agent`, icon: MessageSquare },
   ] : [
     { name: "Repositories", path: "/dashboard", icon: LayoutDashboard },
+    { name: "Code Analyzer", path: "/analyze", icon: FileCode2 },
     { name: "Settings", path: "/settings", icon: Settings },
   ];
 
