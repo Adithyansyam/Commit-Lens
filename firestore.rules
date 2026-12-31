@@ -1,60 +1,48 @@
 rules_version = '2';
 
-// CommitLens Firestore security rules.
-//
-// Storage model:
-//   users/{uid}  — private user profile written by that user from the client
-//                   (uid, email, displayName, photoURL, provider,
-//                    githubUsername, createdAt, updatedAt, lastLoginAt)
-//
-// Everything else (repositories, analyses, reports) lives in PostgreSQL behind
-// the FastAPI backend, so Firestore stays owner-only profile data.
-
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
-    }
-
-    function tokenEmail() {
-      return request.auth.token.email.lower().trim();
-    }
-
-    function profileFields() {
-      return ["uid", "email", "displayName", "photoURL", "provider",
-              "githubUsername", "createdAt", "updatedAt", "lastLoginAt"];
-    }
-
-    function hasProfileShape(data, userId) {
-      return data.keys().hasOnly(profileFields())
-        && data.uid is string && data.uid == userId
-        && data.email is string && data.email.trim().lower() == tokenEmail()
-        && data.createdAt is timestamp && data.createdAt == request.time
-        && data.updatedAt is timestamp && data.updatedAt == request.time
-        && data.lastLoginAt is timestamp && data.lastLoginAt == request.time
-        && data.provider in ["github", "password"]
-        && (!("displayName" in data) || data.displayName is string || data.displayName == null)
-        && (!("photoURL" in data) || data.photoURL is string || data.photoURL == null)
-        && (!("githubUsername" in data) || data.githubUsername is string || data.githubUsername == null);
-    }
-
+    // users/{uid} — private profile, only the owner can read or write
     match /users/{userId} {
-      allow get, list: if isOwner(userId);
-      allow create: if isOwner(userId) && hasProfileShape(request.resource.data, userId);
-      allow update: if isOwner(userId)
-        && request.resource.data.uid == userId
+
+      // Owner check: must be signed in and accessing your own document
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      // Fields the client is allowed to write
+      function allowedFields() {
+        return [
+          "uid", "email", "displayName", "photoURL",
+          "provider", "githubUsername",
+          "createdAt", "updatedAt", "lastLoginAt"
+        ];
+      }
+
+      // Only the owner can read their profile
+      allow read: if isOwner();
+
+      // Create: owner only, all keys must be from the allowed set,
+      // uid field must match the document id
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(allowedFields())
+        && request.resource.data.uid == userId;
+
+      // Update: owner only, cannot change uid or email,
+      // can only touch the mutable fields
+      allow update: if isOwner()
+        && request.resource.data.uid == resource.data.uid
         && request.resource.data.email == resource.data.email
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-             "displayName", "photoURL", "provider", "githubUsername",
-             "lastLoginAt", "updatedAt"
-           ])
-        && (!("updatedAt" in request.resource.data)
-            || request.resource.data.updatedAt == request.time);
+             "displayName", "photoURL", "provider",
+             "githubUsername", "lastLoginAt", "updatedAt"
+           ]);
+
       allow delete: if false;
     }
 
-    // Default deny for every other path in the database.
+    // Deny everything else
     match /{document=**} {
       allow read, write: if false;
     }
