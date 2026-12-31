@@ -284,7 +284,7 @@ export default function ConnectPage() {
         branch: repo.default_branch,
         language,                       // passed to the backend for analysis tuning
       });
-      router.push(`/dashboard/${data.repository.id}`);
+      router.push(`/dashboard/${data.repository.id}/risk`);
     } catch (err: unknown) {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??

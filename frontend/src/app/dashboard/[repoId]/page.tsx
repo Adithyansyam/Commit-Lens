@@ -5,7 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, GitCommit, GitPullRequest, Activity, Users, FileWarning } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AlertTriangle, GitCommit, GitPullRequest, Activity, Users, FileWarning, ShieldAlert, ArrowRight } from "lucide-react";
+import Link from "next/link";
 import {
   LineChart,
   Line,
@@ -88,6 +90,13 @@ export default function RepositoryDashboard() {
           </p>
         </div>
         {repo.is_demo && <Badge variant="secondary" className="text-lg py-1 px-3">Demo Mode</Badge>}
+        <Button asChild>
+          <Link href={`/dashboard/${repoId}/risk`}>
+            <ShieldAlert className="mr-2 h-4 w-4" />
+            View Risk Report
+            <ArrowRight className="ml-2 h-4 w-4" />
+          </Link>
+        </Button>
       </div>
 
       {/* Top Metrics Row */}
