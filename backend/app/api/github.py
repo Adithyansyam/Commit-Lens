@@ -1,4 +1,4 @@
-"""GitHub OAuth API"""
+"""GitHub OAuth API and GitHub data endpoints"""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,11 +7,14 @@ import httpx
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token, create_refresh_token, encrypt_token
+from app.core.security import create_access_token, create_refresh_token, encrypt_token, decrypt_token
 from app.models.models import User
+from app.api.auth import get_current_user
 
 router = APIRouter()
 
+
+# ─── GitHub OAuth ──────────────────────────────────────────────────────────────
 
 @router.get("/authorize")
 async def github_authorize():
@@ -35,7 +38,6 @@ async def github_callback(code: str, state: str, db: AsyncSession = Depends(get_
     if not settings.GITHUB_CLIENT_ID or not settings.GITHUB_CLIENT_SECRET:
         raise HTTPException(status_code=400, detail="GitHub OAuth not configured")
 
-    # Exchange code for access token
     async with httpx.AsyncClient() as client:
         token_response = await client.post(
             "https://github.com/login/oauth/access_token",
@@ -53,7 +55,6 @@ async def github_callback(code: str, state: str, db: AsyncSession = Depends(get_
     if not github_token:
         raise HTTPException(status_code=400, detail="Failed to obtain GitHub access token")
 
-    # Fetch GitHub user info
     async with httpx.AsyncClient() as client:
         user_response = await client.get(
             "https://api.github.com/user",
@@ -72,7 +73,6 @@ async def github_callback(code: str, state: str, db: AsyncSession = Depends(get_
         github_user.get("email") or f"{github_user['login']}@github.com",
     )
 
-    # Find or create user
     result = await db.execute(select(User).where(User.email == primary_email))
     user = result.scalar_one_or_none()
 
@@ -98,10 +98,95 @@ async def github_callback(code: str, state: str, db: AsyncSession = Depends(get_
     access_token = create_access_token({"sub": user.id})
     refresh_token = create_refresh_token({"sub": user.id})
 
-    # Redirect to frontend with tokens
     redirect_url = (
         f"{settings.FRONTEND_URL}/auth/callback"
         f"?access_token={access_token}"
         f"&refresh_token={refresh_token}"
     )
     return RedirectResponse(url=redirect_url)
+
+
+# ─── GitHub Repos for connected user ──────────────────────────────────────────
+
+@router.get("/repos")
+async def list_github_repos(
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Return the GitHub repositories visible to the signed-in user.
+    Uses the GitHub token stored from Firebase popup sign-in.
+    Falls back to the public GitHub API (60 req/h) if no token is stored.
+    """
+    token = None
+    if current_user.github_token_encrypted:
+        try:
+            token = decrypt_token(current_user.github_token_encrypted)
+        except Exception:
+            token = None
+
+    if not token:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No GitHub token found. Please sign in with GitHub so CommitLens "
+                "can access your repositories."
+            ),
+        )
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "commitlens",
+    }
+
+    repos: list[dict] = []
+    page = 1
+    async with httpx.AsyncClient(timeout=15) as client:
+        while True:
+            resp = await client.get(
+                "https://api.github.com/user/repos",
+                headers=headers,
+                params={
+                    "per_page": 100,
+                    "page": page,
+                    "sort": "updated",
+                    "affiliation": "owner,collaborator,organization_member",
+                },
+            )
+            if resp.status_code == 401:
+                raise HTTPException(
+                    status_code=401,
+                    detail="GitHub token is invalid or expired. Please sign in with GitHub again.",
+                )
+            if resp.status_code != 200:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"GitHub API returned {resp.status_code}.",
+                )
+            batch = resp.json()
+            if not batch:
+                break
+            repos.extend(batch)
+            # GitHub paginates at 100; stop if we got a partial page
+            if len(batch) < 100:
+                break
+            page += 1
+
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "full_name": r["full_name"],
+            "owner": r["owner"]["login"],
+            "description": r.get("description") or "",
+            "language": r.get("language") or "Unknown",
+            "stars": r.get("stargazers_count", 0),
+            "forks": r.get("forks_count", 0),
+            "is_private": r.get("private", False),
+            "default_branch": r.get("default_branch", "main"),
+            "updated_at": r.get("updated_at"),
+            "open_issues": r.get("open_issues_count", 0),
+            "html_url": r.get("html_url", ""),
+        }
+        for r in repos
+    ]

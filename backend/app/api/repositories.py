@@ -25,6 +25,7 @@ class ConnectRepoRequest(BaseModel):
     name: str
     branch: str = "main"
     github_token: Optional[str] = None
+    language: Optional[str] = None      # primary language confirmed by the user
 
 
 # ─── Seed demo repository ─────────────────────────────────────────────────────
@@ -271,6 +272,7 @@ async def connect_repository(
         github_name=req.name,
         full_name=full_name,
         default_branch=req.branch,
+        language=req.language,          # user-confirmed primary language
         is_demo=is_demo,
         is_connected=True,
         health_score=67.0 if is_demo else None,

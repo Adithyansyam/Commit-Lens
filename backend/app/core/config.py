@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     # Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 60
 
+    # SMTP (optional — for sending work-done emails)
+    SMTP_HOST:       str = ""
+    SMTP_PORT:       int = 587
+    SMTP_USER:       str = ""
+    SMTP_PASSWORD:   str = ""
+    SMTP_FROM_EMAIL: str = ""
+
     # Demo Mode
     DEMO_MODE: bool = True
 

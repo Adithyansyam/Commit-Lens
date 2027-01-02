@@ -255,6 +255,11 @@ def _mock_recommendations(repository_summary: Dict) -> List[Dict[str, Any]]:
     return random.sample(MOCK_RECOMMENDATIONS, min(5, len(MOCK_RECOMMENDATIONS)))
 
 
+def _mock_code_analysis() -> tuple[list, str]:
+    """Stub used only when no AI provider is configured."""
+    return [], ""
+
+
 # ─── OpenAI implementations ───────────────────────────────────────────────────
 
 async def _openai_commit_summary(message, files, lines_added, lines_removed, risk_score) -> Dict[str, str]:

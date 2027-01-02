@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 from app.core.config import settings
 from app.core.database import create_tables
-from app.api import auth, repositories, commits, pull_requests, agent, analysis, reports, demo, github
+from app.api import auth, repositories, commits, pull_requests, agent, analysis, reports, demo, github, code_analysis, workdone
 
 
 @asynccontextmanager
@@ -54,6 +54,8 @@ app.include_router(agent.router, prefix="/api/agent", tags=["AI Agent"])
 app.include_router(analysis.router, prefix="/api/analysis", tags=["Analysis"])
 app.include_router(reports.router, prefix="/api/reports", tags=["Reports"])
 app.include_router(demo.router, prefix="/api/demo", tags=["Demo"])
+app.include_router(code_analysis.router, prefix="/api/code",      tags=["Code Analysis"])
+app.include_router(workdone.router,      prefix="/api/workdone",  tags=["Work Done"])
 
 
 @app.get("/api/health")
